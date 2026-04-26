@@ -1,0 +1,304 @@
+import streamlit as st
+from datetime import date, timedelta
+
+
+# --- Funções de cálculo de idade em meses e anos
+def idade_meses_dt(nascimento, ref_date):
+    if not nascimento:
+        return 0
+    dias = (ref_date - nascimento).days
+    return int(dias / 30.44)
+
+def idade_anos_dt(nascimento, ref_date):
+    if not nascimento:
+        return 0
+    anos = ref_date.year - nascimento.year
+    m = ref_date.month - nascimento.month
+    d = ref_date.day - nascimento.day
+    if m < 0 or (m == 0 and d < 0):
+        anos -= 1
+    return anos
+
+
+# --- Regras de intervalo mínimo PNI 2026 e SBIm 2026
+def intervalo_minimo(vacina, fase, idade_meses, idade_anos, gestante=False, imunossuprimido=False):
+    """ Retorna o intervalo mínimo em dias para cada vacina (PNI e SBIm). """
+    # Hepatite B
+    if vacina.startswith("Hepatite B"):
+        if fase == "criança" and idade_meses < 7 * 12:
+            # PNI 2–4–6: 60 dias, mínimo 30; SBIm 4 semanas
+            pni = 30
+            sbim = 28
+        else:
+            pni = 30
+            sbim = 28
+        return {"pni": pni, "sbim": sbim}
+
+    # Hepatite A
+    if vacina.startswith("Hepatite A"):
+        if fase == "criança":
+            # PNI: dose única 15 meses; SBIm: 2 doses com 6 meses
+            pni = 0
+            sbim = 180
+        else:
+            pni = 180
+            sbim = 180
+        return {"pni": pni, "sbim": sbim}
+
+    # DTPa / dTpa
+    if vacina.startswith("DTPa/dTpa"):
+        # 2–4–6: 60 dias PNI, 4 semanas SBIm
+        pni = 60
+        sbim = 28
+        return {"pni": pni, "sbim": sbim}
+
+    # Tríplice viral (SCR)
+    if vacina.startswith("Tríplice viral"):
+        pni = 28   # 4 semanas
+        sbim = 28
+        return {"pni": pni, "sbim": sbim}
+
+    # Varicela
+    if vacina.startswith("Varicela"):
+        if fase in ["criança", "adolescente"] and idade_meses < 156:  # <13 anos
+            pni = 91   # 3 meses
+            sbim = 91
+        else:
+            pni = 28   # 4 semanas
+            sbim = 28
+        return {"pni": pni, "sbim": sbim}
+
+    # Febre amarela
+    if vacina.startswith("Febre amarela"):
+        if fase == "criança":
+            pni = 60   # 2 meses (PNI 2–4–6, 4 anos)
+            sbim = 28  # 4 semanas (SBIm)
+        else:
+            pni = 3650  # 10 anos
+            sbim = 3650
+        return {"pni": pni, "sbim": sbim}
+
+    # Influenza
+    if vacina.startswith("Influenza"):
+        if fase == "criança" and idade_meses < 114:  # <9 anos
+            # Primovacinação
+            pni = 30   # 30 dias (PNI)
+            sbim = 28  # 4 semanas (SBIm)
+        else:
+            pni = 365   # 1 ano
+            sbim = 365
+        return {"pni": pni, "sbim": sbim}
+
+    # HPV
+    if vacina == "HPV4 (PNI)":
+        pni = 0    # dose única até 14a11m29d
+        sbim = 0
+        return {"pni": pni, "sbim": sbim}
+    if vacina == "HPV9 (SBIm)":
+        if idade_anos <= 19:
+            pni = 180   # 6 meses
+            sbim = 180
+        else:
+            pni = 56    # 8 semanas
+            sbim = 56
+        return {"pni": pni, "sbim": sbim}
+
+    # Covid‑19 (infantil)
+    if vacina.startswith("Covid"):
+        if fase == "criança":
+            pni = 28   # 4 semanas D1–D2
+            sbim = 28
+        else:
+            pni = 56   # 8 semanas D2–D3
+            sbim = 56
+        return {"pni": pni, "sbim": sbim}
+
+    # MenC
+    if vacina.startswith("MenC"):
+        pni = 60    # 2 meses (PNI)
+        sbim = 56   # 8 semanas (SBIm)
+        return {"pni": pni, "sbim": sbim}
+
+    # MenACWY
+    if vacina.startswith("MenACWY"):
+        pni = 56
+        sbim = 56
+        return {"pni": pni, "sbim": sbim}
+
+    # MenB
+    if vacina.startswith("MenB"):
+        pni = 60
+        sbim = 60
+        return {"pni": pni, "sbim": sbim}
+
+    # Herpes‑zóster inativada
+    if vacina == "Herpes-zóster inativada":
+        if imunossuprimido:
+            pni = 28   # 4 semanas
+            sbim = 28
+        else:
+            pni = 56   # 8 semanas
+            sbim = 56
+        return {"pni": pni, "sbim": sbim}
+
+    # Dengue (Qdenga)
+    if vacina == "Dengue (Qdenga)":
+        pni = 91   # 3 meses
+        sbim = 91
+        return {"pni": pni, "sbim": sbim}
+
+    # VSR (gestante/idoso)
+    if vacina == "VSR (gestante/idoso)":
+        pni = 0
+        sbim = 0
+        return {"pni": pni, "sbim": sbim}
+
+    return {"pni": 0, "sbim": 0}
+
+
+# --- Função que calcula a próxima data elegível
+def calcular_proxima_data(last_date, vacina, fase, idade_meses, idade_anos, gestante, imunossuprimido):
+    rng = intervalo_minimo(vacina, fase, idade_meses, idade_anos, gestante, imunossuprimido)
+    dias = rng["sbim"]
+    if not dias:
+        return None
+    return last_date + timedelta(days=dias)
+
+
+# --- Configuração da página Streamlit
+st.set_page_config(
+    page_title="Calculadora de Intervalos Vacinais | PNI 2026 × SBIm 2026",
+    layout="centered",
+    initial_sidebar_state="expanded",
+)
+
+st.title("🧬 Calculadora de Intervalos de Vacinas")
+st.subheader("PNI 2026 × SBIm 2026 – Resgate e esquema rotineiro")
+
+st.markdown(
+"""
+Ferramenta profissional para **sala de vacinação**, consultório e **farmácia**.  
+Baseada no **Calendário Técnico Nacional de Vacinação 2026 (PNI)** e nas tabelas de  
+**Idades mínimas e intervalos mínimos entre doses para recuperação de esquemas (SBIm 2026)**.
+"""
+)
+
+
+# 1. DADOS DO PACIENTE
+with st.expander("1️⃣ Dados do paciente", expanded=True):
+    col1, col2 = st.columns(2)
+
+    with col1:
+        nascimento = st.date_input(
+            "📅 Data de nascimento",
+            value=date(2020, 1, 1),
+        )
+
+    with col2:
+        fase = st.selectbox(
+            "👤 Fase da vida",
+            ["criança", "adolescente", "adulto", "idoso", "gestante"],
+        )
+
+    preg_weeks = None
+    if fase == "gestante":
+        preg_weeks = st.number_input(
+            "🤰 Semanas gestacionais (se gestante)",
+            min_value=1,
+            max_value=45,
+            value=28,
+        )
+
+
+# 2. SELEÇÃO DA VACINA
+with st.expander("2️⃣ Vacina e dose anterior", expanded=True):
+    vacinas = [
+        "Hepatite B",
+        "Hepatite A",
+        "DTPa/dTpa",
+        "Tríplice viral (SCR)",
+        "Varicela",
+        "Febre amarela",
+        "Influenza",
+        "HPV4 (PNI)",
+        "HPV9 (SBIm)",
+        "Covid-19 (infantil)",
+        "MenC",
+        "MenACWY",
+        "MenB",
+        "Herpes-zóster inativada",
+        "Dengue (Qdenga)",
+        "VSR (gestante/idoso)",
+    ]
+
+    vacina = st.selectbox(
+        "💉 Vacina selecionada",
+        vacinas,
+    )
+
+    last_date = st.date_input(
+        "📅 Data da última dose válida",
+        value=date.today(),
+    )
+
+    imunossuprimido = False
+    if vacina in ["Herpes-zóster inativada", "HPV9 (SBIm)"]:
+        imunossuprimido = st.checkbox("🩸 Paciente imunossuprimido ou imunodeprimido")
+
+
+# 3. CÁLCULO E RESULTADO
+st.header("3️⃣ Resultado")
+
+if nascimento and last_date and vacina:
+    idade_meses = idade_meses_dt(nascimento, last_date)
+    idade_anos = idade_anos_dt(nascimento, last_date)
+    gestante_bool = (fase == "gestante")
+
+    next_date = calcular_proxima_data(
+        last_date, vacina, fase,
+        idade_meses, idade_anos,
+        gestante_bool, imunossuprimido
+    )
+
+    if next_date:
+        st.success("✅ Próxima data elegível calculada")
+        st.metric("📅 Próxima data", next_date.strftime("%d/%m/%Y"))
+
+        idade_meses_next = idade_meses_dt(nascimento, next_date)
+        st.info(f"Idade nessa data: ~{idade_meses_next} meses")
+    else:
+        st.warning("⚠️ Sem intervalo seriado fixo (ex: dose única PNI).")
+
+    # Regra PNI × SBIm
+    st.markdown("### Regra de intervalo mínimo aplicada")
+    rng = intervalo_minimo(vacina, fase, idade_meses, idade_anos, gestante_bool, imunossuprimido)
+    pni = rng["pni"]
+    sbim = rng["sbim"]
+
+    if pni > 0:
+        st.write(f"**PNI 2026:** intervalo mínimo **{pni} dias** ({round(pni/7, 1)} semanas).")
+    if sbim > 0:
+        st.write(f"**SBIm 2026:** intervalo mínimo **{sbim} dias** ({round(sbim/7, 1)} semanas).")
+
+    obs = {
+        "Hepatite B": "Respeitar 16 semanas entre D1 e D3; última dose ≥6 meses.",
+        "Hepatite A": "PNI dose única 15–4a11m29d; SBIm 2 doses com 6 meses.",
+        "DTPa/dTpa": "Reforço adulto cada 10 anos (PNI); 5 anos em cenário SBIm.",
+        "HPV4 (PNI)": "Dose única até 14a11m29d; resgate 15–19 anos conforme UF.",
+        "HPV9 (SBIm)": "Até 19 anos: 2 doses com 6 meses; ≥20/immunossuprimido: 3 doses 0–2–6 meses.",
+        "Covid-19 (infantil)": "3 doses 4–8–12 semanas; última dose ≥6 meses.",
+        "Herpes-zóster inativada": "2 doses; 8 semanas (56d), 4 semanas (28d) em imunossuprimido.",
+        "Dengue (Qdenga)": "2 doses, 3 meses, 10–14 anos (PNI).",
+        "VSR (gestante/idoso)": "Dose única por gestação; idoso/comorbidades conforme protocolo.",
+    }
+    if vacina in obs:
+        st.caption(f"🟢 Observação prática: {obs[vacina]}")
+
+else:
+    st.info("Preencha ao menos data de nascimento, vacina e data da última dose.")
+
+st.markdown("---")
+st.markdown(
+    "Fontes: *Calendário Técnico Nacional de Vacinação 2026 (PNI – MS)* e "
+    "*Idades mínimas e intervalos mínimos entre doses para recuperação de esquemas (SBIm 2026)*."
+)
